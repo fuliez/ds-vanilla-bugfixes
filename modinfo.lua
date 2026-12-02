@@ -1,7 +1,7 @@
 name = "原版与DLC Bug修复"
-description = "专为《饥荒：单机版》（本体 / 巨人国 / 海难 / 哈姆雷特）打造的底层原版与 DLC 缺陷修复集合，模块化设计、每项修复独立可控，零正常游玩开销且不污染存档：\n\n1. 洞穴与远古生成防闪退修复（v1.1.0，根除海难/哈姆雷特兼容下进洞穴二层闪退隐患）：\n   • 彻底绕过 C++ 迷宫越界缺陷：用 100% 纯 Lua 边界安全生成器替换存在 TileGrid.h(59) 崩溃的原版 C++ GetPointsForMetaMaze 与同源 RunMaze，并对 DrawCellLine 做贴边安全回退，同时消除迷宫偶发 0 点断连；\n   • WorldSim TileGrid 读写越界保护：对 SetTile / ReserveTile / GetTile / GetVisualTileAtPosition 增加边界与 NaN/Inf 防护；\n   • 还原巨人国洞穴规则：洞穴生成关闭误启用的道路绘制（roads = never），并在 ReserveSpace 因强制 border=1 放不下 RuinsStart / 远古祭坛 / 兵营等布局时自动回退 border=0；\n   • 远古二层尺寸调优：默认将洞穴二层最小尺寸由极小（150）温和放宽至小（250），缓解挤压与断连重试。\n\n（后续可按需扩展世界穿越、海难等其他原版/DLC Bug 修复模块。）"
+description = "专为《饥荒：单机版》（本体 / 巨人国 / 海难 / 哈姆雷特）打造的底层原版与 DLC 缺陷修复集合，模块化设计、每项修复独立可控、零多余开销且不污染存档：\n\n1. 洞穴与远古生成防闪退修复（v1.1.0，根除海难/哈姆雷特兼容下进洞二闪退隐患）：\n   • 纯 Lua 边界安全迷宫替代：替换存在 TileGrid.h(59) 越界崩溃的原版 C++ GetPointsForMetaMaze / RunMaze 并保护 DrawCellLine；\n   • TileGrid 读写越界防护 + 还原洞穴不画路与 ReserveSpace border=0 回退，默认温和放宽远古尺寸至小 (250)。\n\n2. 箱内粪肥/鸟粪残留苍蝇声修复（v1.2.0，全 DLC 通用）：\n   • 根治牦牛/大象/蝙蝠等定时排泄或打包纸拆包触发 OnDropped 时重复挂载 flies 导致的“孤儿苍蝇”泄漏，彻底消除粪肥与鸟粪放入箱子后远离时仍传出隐形苍蝇嗡嗡声的问题；\n   • 为 flies 实体补齐父级链隐藏/持有态静音兜底，兼顾哈姆雷特室内场景与猴王投掷机制。"
 author = "fuliez"
-version = "1.1.0"
+version = "1.2.0"
 forumthread = ""
 
 -- 饥荒单机版（含 WeGame / Steam 全 DLC）固定为 API Version 6
@@ -45,6 +45,16 @@ configuration_options =
         {
             { description = "开启 (便于排查)", data = true },
             { description = "关闭 (仅记异常)", data = false },
+        },
+        default = true,
+    },
+    {
+        name = "poop_flies_fix",
+        label = "箱内粪肥/鸟粪苍蝇声修复",
+        options =
+        {
+            { description = "开启 (推荐)", data = true },
+            { description = "关闭", data = false },
         },
         default = true,
     },

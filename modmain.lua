@@ -1,7 +1,14 @@
 -- ============================================================================
 -- 原版与DLC Bug修复 (vanilla_bugfixes) - 运行时入口 (modmain.lua)
 -- 兼容《饥荒：单机版》本体 / 巨人国 (RoG) / 海难 (SW) / 哈姆雷特 (Hamlet)
---
--- 当前版本（v1.0.0）仅包含世界生成阶段的洞穴/远古防闪退修复（见 modworldgenmain.lua），
--- 本文件保留作为后续扩展世界穿越、海难等运行时 Bug 修复模块的统一入口。
 -- ============================================================================
+
+local poop_flies_fix_enabled = GetModConfigData("poop_flies_fix")
+if poop_flies_fix_enabled == nil then
+    poop_flies_fix_enabled = true
+end
+
+if poop_flies_fix_enabled then
+    local PoopFliesFix = GLOBAL.require("poop_flies_fix")
+    PoopFliesFix.Init(env)
+end

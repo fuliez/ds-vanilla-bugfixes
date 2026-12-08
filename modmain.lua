@@ -12,3 +12,13 @@ if poop_flies_fix_enabled then
     local PoopFliesFix = GLOBAL.require("poop_flies_fix")
     PoopFliesFix.Init(env)
 end
+
+local entity_wake_fix_enabled = GetModConfigData("entity_wake_fix")
+if entity_wake_fix_enabled == nil then
+    entity_wake_fix_enabled = true
+end
+
+if entity_wake_fix_enabled then
+    local EntityWakeFix = GLOBAL.require("entity_wake_fix")
+    EntityWakeFix.Init(env)
+end

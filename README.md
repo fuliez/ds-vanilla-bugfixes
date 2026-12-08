@@ -41,6 +41,20 @@ Assert failure 'idx < ((uint32_t)(mWidth*mHeight))' at .../TileGrid.h(59)
 - **苍蝇实体兜底防护（`flies`）**：包装 `playerprox.onfar`，向上检查父级链（含嵌套容器）；若任一祖先处于 limbo / `INTERIOR_LIMBO` / 持有态则强制静音，且当直接父级为已持有/入箱物品时自动清理该泄漏 `flies`（对哈姆雷特室内非物品父级如猪头、粪堆仅静音不销毁）。
 - **零额外运行时开销 & 存档纯净**：无任何 `OnUpdate` 或定时扫描，反而减少了泄漏苍蝇的 `0.333s` 轮询任务，且不写入任何存档数据。
 
+### 3. 唤醒自毁僵尸实体防卡顿修复 (`scripts/entity_wake_fix.lua`)
+
+**问题背景**：
+在开启海难（`DLC0002`）或哈姆雷特（`DLC0003`）兼容的存档中，每逢**冬季最后 3 天至春季**，跑图经过休眠的企鹅巢穴后，游戏常会莫名出现**每隔一段时间突发 1~1.8 秒卡顿、且短时间内连续卡 2~3 次**的严重问题，甚至单局 `log.txt` 会被刷到数百 MB。其根因由三处原版/DLC 缺陷连环叠加导致：
+1. `penguin.lua:OnEntityWake` 在非冬季或冬季剩余 `< 3` 天时，会在唤醒瞬间直接调用 `inst:Remove()` 销毁企鹅（海难/哈姆雷特成长替换的 `doydoy` 与融化销毁的 `penguin_ice` 亦存在同类唤醒自毁路径）。
+2. `data/scripts/mainfunctions.lua` 的全局 `OnEntityWake(guid)` 在调用完 `inst:OnEntityWake()` 后**未校验 `inst:IsValid()`**，继续为已销毁实体执行 `inst:RestartBrain()`、`SGManager:Wake()` 以及全部组件的 `v:OnEntityWake()`（同时在 `Combat`/`Sleeper` 上挂回永久定时任务）。
+3. `DLC0002/0003` 新增的 `TeamAttacker:OnEntityWake()` 无条件调用 `self.inst:StartUpdatingComponent(self)`，将已销毁的企鹅永久重新塞回全局每帧更新表 `UpdatingEnts`。此后每只“僵尸企鹅”每帧（30 FPS）执行 `ShouldGoHome() -> self.inst.Transform:GetWorldPosition()`，疯狂向 `log.txt` 刷屏 `Stale Component Reference`（数十只企鹅即可达 1,800 行/秒、约 15 MB/分钟），在同步写/刷盘与 Windows NTFS 脏页落盘/安全扫描时成簇阻塞主线程 1 秒以上。
+
+**修复机制（v1.3.0）**：
+- **全局 `OnEntityWake` / `OnEntitySleep` 有效性门禁**：对原版 `mainfunctions.lua` 实现在 `PushEvent("entitywake")`、`inst:OnEntityWake()` / `inst:OnEntitySleep()` 及组件遍历的每个节点插入 `inst:IsValid()` 早退；若已被第三方 Mod 提前包装，则完整保留原链式调用并在唤醒期间实体失效时兜底清理僵尸状态。
+- **`EntityScript` 原型级防僵尸门禁**：阻止已 `retired` / 无效实体再次进入 `StartUpdatingComponent`、`StartWallUpdatingComponent` 与 `RestartBrain`，并在 `Remove()` 后补齐清空 `NewUpdatingEnts` / `NewWallUpdatingEnts`（顺带修补原版/巨人国同帧销毁残留项）。
+- **`TeamAttacker` 原型级双保险**：在 `TeamAttacker:OnEntityWake` 与 `TeamAttacker:OnUpdate` 入口校验实体有效性，一旦遇到失效实体立刻自愈脱队，彻底杜绝任何路径下的 `Stale Component Reference` 日志风暴。
+- **零额外运行时开销 & 存档纯净**：日常游玩开销约 `0.000ms`（反而根除僵尸实体每帧更新与数百 MB 日志 I/O 阻塞），不写入任何存档数据。
+
 ---
 
 ## 配置项一览
@@ -51,6 +65,7 @@ Assert failure 'idx < ((uint32_t)(mWidth*mHeight))' at .../TileGrid.h(59)
 | 远古(洞二)地图尺寸 (`ruins_world_size`) | `小 (250)` | 小(250) / 原版极小(150) / 标准(350) | 调整洞穴二层最小生成尺寸，缓解挤压导致的放不下与断连 |
 | 世界生成诊断日志 (`cave_worldgen_diag_log`) | `开启` | 开启 / 关闭 | 在 `log.txt` 输出洞穴实际尺寸、迷宫边界与回退次数，便于排查异常 |
 | 箱内粪肥/鸟粪苍蝇声修复 (`poop_flies_fix`) | `开启` | 开启 / 关闭 | 修复粪肥与鸟粪放进箱子/容器后远离时偶尔传出隐形苍蝇嗡嗡声的原版 Bug |
+| 唤醒自毁防卡顿 (`entity_wake_fix`) | `开启` | 开启 / 关闭 | 修复企鹅等实体在 `OnEntityWake` 自毁后仍被复活进每帧更新表导致狂刷日志与 1 秒级连环卡顿的原版 Bug |
 
 ---
 
@@ -63,7 +78,8 @@ vanilla_bugfixes/
 ├── modmain.lua                  # 运行时修复入口
 ├── scripts/
 │   ├── worldgen_cave_fix.lua    # 洞穴与远古生成防闪退修复模块
-│   └── poop_flies_fix.lua       # 箱内粪肥/鸟粪残留苍蝇声修复模块
+│   ├── poop_flies_fix.lua       # 箱内粪肥/鸟粪残留苍蝇声修复模块
+│   └── entity_wake_fix.lua      # 唤醒自毁僵尸实体防卡顿修复模块
 ├── modicon.png / .tex / .xml    # Mod 图标资产
 └── README.md
 ```

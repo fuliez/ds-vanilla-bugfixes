@@ -37,3 +37,18 @@ if save_perf_fix_enabled or save_perf_diag_log then
         diag_log = save_perf_diag_log,
     })
 end
+
+local startup_load_mode = GetModConfigData("startup_load_fix")
+if startup_load_mode == nil or startup_load_mode == true then
+    startup_load_mode = "fast"
+end
+
+local startup_load_diag_log = GetModConfigData("startup_load_diag_log") == true
+
+if startup_load_mode ~= false or startup_load_diag_log then
+    local StartupLoadFix = GLOBAL.require("startup_load_fix")
+    StartupLoadFix.Init(env, {
+        mode = startup_load_mode,
+        diag_log = startup_load_diag_log,
+    })
+end

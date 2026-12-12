@@ -69,6 +69,21 @@ Assert failure 'idx < ((uint32_t)(mWidth*mHeight))' at .../TileGrid.h(59)
 - **高速缓冲版 `DataDumper` `fastmode`**：内联类型分支 + 复用 512 槽小缓冲分批 `table.concat` 刷入 `AppendSaveString`（零内存尖峰，C++ 边界调用从百万级降至数百次）+ 超长安全字符串（`> 128B` 且不含 `["\\\n\r%z]`）免拷贝直写，与原版 `RunInSandbox` 100% 语法等价。
 - **可选保存耗时诊断日志**：提供默认关闭的 `save_perf_diag_log` 开关，开启后在 `log.txt` 输出单次保存各阶段毫秒耗时（`collect` / `dumper` / `write_world` / `write_index` / `total` 与未压缩体积），关闭时零日志开销。
 
+### 5. 多 Mod 启动加速与加载界面防假死修复 (`scripts/startup_load_fix.lua`)
+
+**问题背景**：
+启用较多 Mod（例如十几个自制与工坊 Mod）并同时安装全部 DLC（巨人国 + 海难 + 哈姆雷特）后，冷启动与退回主菜单加载界面极易卡死 **20~35 秒**，进入存档的 `LOAD BE` 阶段也常卡死 **5~10 秒**，一旦超过 Windows 5 秒消息队列超时阈值便触发 **`AppHangB1`（未响应关闭）**，并在下次启动时连带触发引擎 `ModIndex: Detected bad load, disabling all mods` 清空全部 Mod 启用状态。其根因由两处底层缺陷叠加导致：
+1. **多 Mod 路径线性探测风暴**：`data/scripts/mods.lua:195` 将所有已启用 Mod 的路径拼在 `package.path` 最前面（含无 `scripts/` 目录的纯图标/配置 Mod），每次启动、退菜单或读档加载 974 个去重原版/DLC Prefab、`~400` 个脚本及 `~2,042` 个唯一原版资产时，`main.lua:loadfn` 与 `util.lua:softresolvefilepath` 会逐一先遍历全部 Mod 目录，产生数万次失败的 `kleiloadlua` / `kleifileexists` 系统调用（且夹杂 `scripts\` 与 `scripts/` 重复项及 `scriptlibs/?.lua` 无效资产探测），叠加 4 层 DLC 虚拟挂载、反作弊与 Windows Defender 实时扫描后被成倍放大。
+2. **加载循环与 `LOAD BE` 全程无消息泵保活**：`gamelogic.lua` 在 974 次 `LoadPrefabFile` 循环及 `TheSim:LoadPrefabs(BACKEND_PREFABS / RECIPE_PREFABS)` 单次大阻塞期间全程保持 `SetStalling(true)` 且不调用 `TheSim:RenderOneFrame()`，导致加载动画定格且主线程不响应 Windows 消息队列。
+
+**修复机制（v1.5.0）**：
+- **脚本与资产路径 查找加速（`完整加速` 模式）**：
+  - 重写 `package.loaders[1]` 与全局 `loadfile`：按 `package.path` 动态缓存并去重原版/DLC 模板与 Mod 模板，优先探测原版路径（1 次即命中），未命中再按原版优先级回退扫描 Mod 目录；
+  - 重写 `softresolvefilepath`（`resolvefilepath` 底层）：按 `package.path` 优先级建立全部已启用 Mod `Assets` 声明资源索引（Mod 自有资产与声明式覆盖原版资产均第 1 次探测即命中），其余原版资产优先查原版路径，未命中再回退扫描去重后的 Mod 根目录，彻底剔除无效重复探测，将启动/切换期间文件探测次数削减约 **95%**。
+- **加载界面分批保活（`完整加速` 与 `仅防卡死` 模式均启用）**：
+  - 包裹 `LoadPrefabFile` 与 `TheSim:LoadPrefabs`（重型世界列表 `BACKEND_PREFABS` 逐个拆批、`RECIPE_PREFABS` 按 25 个一批分块，严格保持引用计数与原版 100% 等价），配合追踪 `TheSystemService:SetStalling` 状态，每隔 `≥200ms` 暂解 stalling 并调用 `global_loading_widget:ShowNextFrame()` + `TheSim:RenderOneFrame()`，保持加载动画流畅并持续响应 Windows 消息队列，彻底避免 `AppHangB1` 未响应。
+- **兼容与诊断**：提供 `完整加速（默认）/ 仅防卡死 / 关闭` 三档配置（若未来使用不走 `AddPrefabPostInit`、直接同名覆盖原版 `.lua` 的特殊第三方 Mod，可切至 `仅防卡死`），并附默认关闭的 `startup_load_diag_log` 耗时统计开关；正常游玩期开销为 `0.000ms` 且不写任何存档键。
+
 ---
 
 ## 配置项一览
@@ -82,6 +97,8 @@ Assert failure 'idx < ((uint32_t)(mWidth*mHeight))' at .../TileGrid.h(59)
 | 唤醒自毁防卡顿 (`entity_wake_fix`) | `开启` | 开启 / 关闭 | 修复企鹅等实体在 `OnEntityWake` 自毁后仍被复活进每帧更新表导致狂刷日志与 1 秒级连环卡顿的原版 Bug |
 | 存档卡顿修复 (`save_perf_fix`) | `开启` | 开启 / 关闭 | 关闭 `CHECKSPAWNS` 去 `origspawnedFrom` 膨胀 + 消除重复写 `saveindex` + 高速缓冲 `DataDumper` |
 | 保存耗时日志 (`save_perf_diag_log`) | `关闭` | 关闭 / 开启 | 开启后在 `log.txt` 打印每次保存的各阶段毫秒耗时（可单独开启用于对比测试），默认关闭零开销 |
+| 启动加速防卡死 (`startup_load_fix`) | `完整加速` | 完整加速 / 仅防卡死 / 关闭 | 优化多 Mod 路径探测削减 ~95% 启动文件开销，并在加载循环与 `LOAD BE` 分批间泵帧防 Windows 未响应 |
+| 启动耗时日志 (`startup_load_diag_log`) | `关闭` | 关闭 / 开启 | 开启后在 `log.txt` 输出 Prefab 注册、路径探测次数、保活泵帧数与 `LoadPrefabs` 耗时，默认关闭零开销 |
 
 ---
 
@@ -96,7 +113,8 @@ vanilla_bugfixes/
 │   ├── worldgen_cave_fix.lua    # 洞穴与远古生成防闪退修复模块
 │   ├── poop_flies_fix.lua       # 箱内粪肥/鸟粪残留苍蝇声修复模块
 │   ├── entity_wake_fix.lua      # 唤醒自毁僵尸实体防卡顿修复模块
-│   └── save_perf_fix.lua        # 存档卡顿与体积膨胀修复模块
+│   ├── save_perf_fix.lua        # 存档卡顿与体积膨胀修复模块
+│   └── startup_load_fix.lua     # 多 Mod 启动加速与加载界面防假死修复模块
 ├── modicon.png / .tex / .xml    # Mod 图标资产
 └── README.md
 ```

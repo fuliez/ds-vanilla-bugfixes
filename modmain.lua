@@ -22,3 +22,18 @@ if entity_wake_fix_enabled then
     local EntityWakeFix = GLOBAL.require("entity_wake_fix")
     EntityWakeFix.Init(env)
 end
+
+local save_perf_fix_enabled = GetModConfigData("save_perf_fix")
+if save_perf_fix_enabled == nil then
+    save_perf_fix_enabled = true
+end
+
+local save_perf_diag_log = GetModConfigData("save_perf_diag_log") == true
+
+if save_perf_fix_enabled or save_perf_diag_log then
+    local SavePerfFix = GLOBAL.require("save_perf_fix")
+    SavePerfFix.Init(env, {
+        apply_fix = save_perf_fix_enabled,
+        diag_log = save_perf_diag_log,
+    })
+end

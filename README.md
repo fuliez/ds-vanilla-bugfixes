@@ -55,6 +55,20 @@ Assert failure 'idx < ((uint32_t)(mWidth*mHeight))' at .../TileGrid.h(59)
 - **`TeamAttacker` 原型级双保险**：在 `TeamAttacker:OnEntityWake` 与 `TeamAttacker:OnUpdate` 入口校验实体有效性，一旦遇到失效实体立刻自愈脱队，彻底杜绝任何路径下的 `Stale Component Reference` 日志风暴。
 - **零额外运行时开销 & 存档纯净**：日常游玩开销约 `0.000ms`（反而根除僵尸实体每帧更新与数百 MB 日志 I/O 阻塞），不写入任何存档数据。
 
+### 4. 存档卡顿与体积膨胀修复 (`scripts/save_perf_fix.lua`)
+
+**问题背景**：
+每次自动或手动保存游戏（`SaveGame`）都会在主线程同步冻结画面，中后期实体数达到 1.5 万～3 万时卡顿尤为明显。源码级排查确认由三处原版/全 DLC 底层缺陷叠加导致：
+1. **正式版遗留 `CHECKSPAWNS = true` 与 `origspawnedFrom` 巨量调试垃圾**：`data/scripts/mainfunctions.lua:11` 在发布版中忘记关闭 `CHECKSPAWNS`，导致每次 `SpawnPrefab` 均执行 `debug.getinfo(2, "lS")` 并挂载调试定时器，且全 4 个 DLC 的 `EntityScript:GetPersistData/SetPersistData` 强制给**每一个实体**写入 `data.origspawnedFrom = { source = ".../mainfunctions.lua", line = 218 }`（全游戏零玩法逻辑读取）。仅 1.7 万实体即可凭空膨胀约 **2.0～2.4 MB 纯调试文本**（占未压缩存档 40%～55%）与 3.4 万+ 多余子表，大幅拖慢序列化、zlib 压缩、云存档写入与读档速度。
+2. **单次保存重复写盘 `saveindex` 2～6 次**：`SaveIndex:SaveCurrent` 传给 `SaveGame` 的 `onsavedgame` 回调会调用 `SaveIndex:Save`，而 `SaveGame` 自身又在回调外层套了一层 `SaveGameIndex:Save`，导致每次保存把 `saveindex` 连续慢速序列化 + 压缩 + 写盘 **2 遍**；同时 `Resurrector:OnSave` 在 `SaveGame` 遍历实体中途还会为每个激活的试金石/肉块雕像再触发一次 `SaveIndex:Save`（Klei 源码注释亦明言无需此时保存）。
+3. **`DataDumper` `fastmode` 百万级 C++ 边界调用**：原版 `fastmode` 每字段进行 2 层闭包分发并跨 Lua/C++ 边界调用 3～4 次 `AppendSaveString`（含大量空串与 `RemoveLastCommaSaveString`，1.7 万实体单次超百万次 C++ 边界调用），且把数百 KB 的 `map.tiles`/`map.nav` Base64 大字符串放进 `string.format("%q")` 全量重拷贝并常驻 `strvalcache`。
+
+**修复机制（v1.4.0）**：
+- **关闭 `CHECKSPAWNS` 并清除 `origspawnedFrom`**：置 `CHECKSPAWNS = false`（保留 `LOGSPAWNS` 不动），在 `EntityScript` 原型级 `SetPersistData`/`GetPersistData` 清除 `origspawnedFrom` 并在 `SimPostInit` 一次性清理加载期残留表；停用本 Mod 后原版 `SetPersistData` 原生补默认表，**100% 不坏档**。
+- **合并去重 `SaveIndex:Save`**：在 `pcall` 作用域内暂缓 `SaveGame` 实体遍历期间的 `Resurrector:OnSave` 提前写盘（完整保留内存更新），并一次性合并 `SaveCurrent -> SaveGame` 的重复 `saveindex` 写入（严格写盘 1 次，且在进入外部 `onsavedcb` 如 `EnterWorld` 前立即消费标记，绝不吞掉后续合法落盘）。
+- **高速缓冲版 `DataDumper` `fastmode`**：内联类型分支 + 复用 512 槽小缓冲分批 `table.concat` 刷入 `AppendSaveString`（零内存尖峰，C++ 边界调用从百万级降至数百次）+ 超长安全字符串（`> 128B` 且不含 `["\\\n\r%z]`）免拷贝直写，与原版 `RunInSandbox` 100% 语法等价。
+- **可选保存耗时诊断日志**：提供默认关闭的 `save_perf_diag_log` 开关，开启后在 `log.txt` 输出单次保存各阶段毫秒耗时（`collect` / `dumper` / `write_world` / `write_index` / `total` 与未压缩体积），关闭时零日志开销。
+
 ---
 
 ## 配置项一览
@@ -66,6 +80,8 @@ Assert failure 'idx < ((uint32_t)(mWidth*mHeight))' at .../TileGrid.h(59)
 | 世界生成诊断日志 (`cave_worldgen_diag_log`) | `开启` | 开启 / 关闭 | 在 `log.txt` 输出洞穴实际尺寸、迷宫边界与回退次数，便于排查异常 |
 | 箱内粪肥/鸟粪苍蝇声修复 (`poop_flies_fix`) | `开启` | 开启 / 关闭 | 修复粪肥与鸟粪放进箱子/容器后远离时偶尔传出隐形苍蝇嗡嗡声的原版 Bug |
 | 唤醒自毁防卡顿 (`entity_wake_fix`) | `开启` | 开启 / 关闭 | 修复企鹅等实体在 `OnEntityWake` 自毁后仍被复活进每帧更新表导致狂刷日志与 1 秒级连环卡顿的原版 Bug |
+| 存档卡顿修复 (`save_perf_fix`) | `开启` | 开启 / 关闭 | 关闭 `CHECKSPAWNS` 去 `origspawnedFrom` 膨胀 + 消除重复写 `saveindex` + 高速缓冲 `DataDumper` |
+| 保存耗时日志 (`save_perf_diag_log`) | `关闭` | 关闭 / 开启 | 开启后在 `log.txt` 打印每次保存的各阶段毫秒耗时（可单独开启用于对比测试），默认关闭零开销 |
 
 ---
 
@@ -79,7 +95,8 @@ vanilla_bugfixes/
 ├── scripts/
 │   ├── worldgen_cave_fix.lua    # 洞穴与远古生成防闪退修复模块
 │   ├── poop_flies_fix.lua       # 箱内粪肥/鸟粪残留苍蝇声修复模块
-│   └── entity_wake_fix.lua      # 唤醒自毁僵尸实体防卡顿修复模块
+│   ├── entity_wake_fix.lua      # 唤醒自毁僵尸实体防卡顿修复模块
+│   └── save_perf_fix.lua        # 存档卡顿与体积膨胀修复模块
 ├── modicon.png / .tex / .xml    # Mod 图标资产
 └── README.md
 ```

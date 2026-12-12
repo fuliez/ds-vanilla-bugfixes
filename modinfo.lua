@@ -1,7 +1,7 @@
 name = "原版与DLC Bug修复"
-description = "专为《饥荒：单机版》（本体 / 巨人国 / 海难 / 哈姆雷特）打造的底层原版与 DLC 缺陷修复集合，模块化设计、每项修复独立可控、零多余开销且不污染存档：\n\n1. 洞穴与远古生成防闪退修复（v1.1.0）：\n   • 纯 Lua 边界安全迷宫替代存在 TileGrid.h(59) 崩溃的原版 C++ 迷宫生成器并保护 DrawCellLine；\n   • TileGrid 越界防护 + 还原洞穴不画路与 ReserveSpace border=0 回退，默认温和放宽远古尺寸至小 (250)。\n\n2. 箱内粪肥/鸟粪残留苍蝇声修复（v1.2.0）：\n   • 根治定时排泄/打包纸拆包导致的孤儿 flies 泄漏，消除存箱后远离仍传出隐形嗡嗡声；\n   • 补齐 flies 父级链隐藏/持有态静音兜底，兼容哈姆雷特室内与猴王投掷。\n\n3. 唤醒自毁僵尸实体防卡顿修复（v1.3.0）：\n   • 根治冬末春初企鹅（及渡渡鸟/企鹅冰）在 OnEntityWake 自毁后仍被引擎复活进 UpdatingEnts，每帧狂刷 Stale Component Reference 将 log.txt 撑爆至数百 MB 并引发 1 秒级连环卡顿的底层 Bug。"
+description = "专为《饥荒：单机版》（本体 / 巨人国 / 海难 / 哈姆雷特）打造的底层原版与 DLC 缺陷修复集合，模块化设计、每项独立可控、零多余开销且不污染存档：\n\n1. 洞穴与远古生成防闪退（v1.1.0）：纯 Lua 边界安全迷宫替代存在 TileGrid.h(59) 崩溃的原版 C++ 迷宫并保护 DrawCellLine，补回洞穴不画路与 ReserveSpace 回退。\n2. 箱内粪肥/鸟粪残留苍蝇声修复（v1.2.0）：根治孤儿 flies 泄漏与父级链隐藏静音兜底。\n3. 唤醒自毁僵尸实体防卡顿（v1.3.0）：根治企鹅/渡渡鸟等在 OnEntityWake 自毁后复活进 UpdatingEnts 狂刷日志导致的连环卡顿。\n4. 存档卡顿与体积膨胀修复（v1.4.0）：关闭正式版残留 CHECKSPAWNS 并移除每实体 origspawnedFrom 调试膨胀（体积直降约 40%~55%）；合并单次保存重复写 2~6 次 saveindex 的 Bug；高速缓冲加速 DataDumper 序列化。"
 author = "fuliez"
-version = "1.3.0"
+version = "1.4.0"
 forumthread = ""
 
 -- 饥荒单机版（含 WeGame / Steam 全 DLC）固定为 API Version 6
@@ -67,5 +67,25 @@ configuration_options =
             { description = "关闭", data = false },
         },
         default = true,
+    },
+    {
+        name = "save_perf_fix",
+        label = "存档卡顿修复",
+        options =
+        {
+            { description = "开启 (推荐)", data = true },
+            { description = "关闭", data = false },
+        },
+        default = true,
+    },
+    {
+        name = "save_perf_diag_log",
+        label = "保存耗时日志",
+        options =
+        {
+            { description = "关闭 (默认)", data = false },
+            { description = "开启 (诊断)", data = true },
+        },
+        default = false,
     },
 }
